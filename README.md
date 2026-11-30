@@ -1,0 +1,68 @@
+# mtop
+
+A fast, native C11 `ncurses` CLI system monitor for macOS and Apple Silicon (`htop`-style process list + real-time CPU frequencies, temperatures, GPU, power, memory, I/O, and safe manual fan control).
+
+## Features
+
+- **Per-Core & Per-Cluster CPU + Live Frequencies (`MHz`)** via `IOReport` and `pmgr` DVFS tables, supporting both 2-tier and 3-tier Apple Silicon chips (`Super`, `Performance`, `Efficiency` on Apple M6).
+- **GPU Telemetry** via `IOReport` (`GPU Stats` + `Energy Model`): utilization (`%`), frequency (`MHz`), and power (`W`).
+- **Live Thermal Sensors (`°C`)** via `IOHIDEventSystemClient`: SoC die avg/min/max, board/PMU average, SSD/NAND temperature, plus an expandable per-sensor view (`t`).
+- **Power & Fan Monitoring** via `AppleSMC`: total system power (`W`) and fan speed (`RPM`, target, mode).
+- **Safe Manual Fan Control** (with `sudo`):
+  - Enforces a mandatory non-zero minimum RPM floor (`max(F0Mn, 1000)` RPM — fans can never be stopped).
+  - Automatic thermal failsafe at `95 °C` (reverts to `AUTO` in TUI mode).
+  - Automatic restoration to `AUTO` when exiting the interactive TUI.
+- **Memory, Swap, Network & Disk I/O**: detailed `App`/`Wired`/`Compressed`/`Cached` memory bar, swap, interface throughput, and block storage read/write rates.
+- **Interactive Process Table** via `libproc`: sort, filter, pause, refresh rate adjustment, and `SIGTERM`/`SIGKILL` with confirmation.
+
+## Installation
+
+### Homebrew
+```bash
+brew install Shoqaratio/tap/mtop
+```
+
+### From Source
+Requires Xcode Command Line Tools (`clang`, `make`, `ncurses`, CoreFoundation, IOKit):
+```bash
+make
+sudo make install
+```
+
+## Usage
+
+```bash
+mtop                  # Launch interactive monitor (1.0s refresh, no sudo needed)
+mtop -d 0.5           # Set refresh interval to 0.5s
+mtop --once           # Print a single telemetry snapshot to stdout
+```
+
+### Fan Control (requires `sudo`)
+```bash
+sudo mtop             # Interactive TUI with fan controls enabled
+sudo mtop --fan-rpm 2500
+sudo mtop --fan-pct 50
+sudo mtop --fan-auto
+```
+
+## Keyboard Shortcuts
+
+| Key | Action |
+| --- | --- |
+| `↑`/`↓`, `j`/`k`, `PgUp`/`PgDn`, `g`/`G` | Navigate process list |
+| `/` (`Esc` to clear) | Filter processes by name, command, user, or PID |
+| `c` / `m` / `p` / `i` / `n` | Sort by `CPU%`, `MEM%`, `PID`, `TIME+`, or `NAME` |
+| `r` | Reverse sort order |
+| `t` | Toggle detailed Thermal Sensors panel |
+| `f` | Toggle Fan Control panel |
+| `[` / `]` or `{` / `}` | Decrease / increase fan target by `200` or `500` RPM |
+| `1`–`5` (in Fan panel) / `a` | Fan presets (`Min`, `25%`, `50%`, `75%`, `Max`) / `AUTO` mode |
+| `x` / `X` | Send `SIGTERM` / `SIGKILL` to selected process (with confirmation) |
+| `Space` | Pause / Resume updates |
+| `+` / `-` | Faster / Slower refresh rate |
+| `h` / `?` | Help overlay |
+| `q` / `F10` | Quit |
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,4 @@
+mtop
+src/*.o
+*.o
+.DS_Store
