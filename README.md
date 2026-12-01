@@ -1,8 +1,10 @@
 # mtop
 
-A fast, native C11 `ncurses` CLI system monitor for macOS and Apple Silicon (`htop`-style process list + real-time CPU frequencies, temperatures, GPU, power, memory, I/O, and safe manual fan control).
+A fast, native C11 / Objective-C CLI (`ncurses`) and desktop GUI (`AppKit`) system monitor for macOS and Apple Silicon (`htop`-style process list + real-time CPU frequencies, temperatures, GPU, power, memory, I/O, and safe manual fan control).
 
 ## Features
+
+- **Dual Mode (CLI TUI + Native macOS GUI)**: Run in any terminal (`mtop`) or open the native dark translucent macOS window (`mtop --gui`) with real-time sparkline graphs, interactive fan slider, and sortable tables.
 
 - **Per-Core & Per-Cluster CPU + Live Frequencies (`MHz`)** via `IOReport` and `pmgr` DVFS tables, supporting both 2-tier and 3-tier Apple Silicon chips (`Super`, `Performance`, `Efficiency` on Apple M6).
 - **GPU Telemetry** via `IOReport` (`GPU Stats` + `Energy Model`): utilization (`%`), frequency (`MHz`), and power (`W`).
@@ -32,14 +34,16 @@ sudo make install
 ## Usage
 
 ```bash
-mtop                  # Launch interactive monitor (1.0s refresh, no sudo needed)
+mtop                  # Launch interactive CLI monitor (1.0s refresh, no sudo needed)
+mtop --gui            # Launch native macOS GUI window (-g)
 mtop -d 0.5           # Set refresh interval to 0.5s
 mtop --once           # Print a single telemetry snapshot to stdout
 ```
 
 ### Fan Control (requires `sudo`)
 ```bash
-sudo mtop             # Interactive TUI with fan controls enabled
+sudo mtop             # Interactive CLI with fan controls enabled
+sudo mtop --gui       # Native GUI with live fan slider & presets enabled
 sudo mtop --fan-rpm 2500
 sudo mtop --fan-pct 50
 sudo mtop --fan-auto
