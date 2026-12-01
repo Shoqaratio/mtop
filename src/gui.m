@@ -384,12 +384,48 @@ static bool gui_str_contains_ci(const char *hay, const char *needle) {
 
     NSInteger _bottomMode; /* 0 = Processes, 1 = Thermal Sensors */
     char _filterBuf[64];
+
+    BOOL _menubarMode;
+    BOOL _windowBuilt;
+    BOOL _mbShowCpu;
+    BOOL _mbShowTemp;
+    BOOL _mbShowPower;
+    BOOL _mbShowFan;
+    BOOL _mbShowGpu;
 }
 
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) NSVisualEffectView *rootEffect;
 @property (nonatomic, strong) NSTimer *sampleTimer;
 @property (nonatomic, strong) NSTimer *signalTimer;
+
+/* Menu Bar */
+@property (nonatomic, strong) NSStatusItem *statusItem;
+@property (nonatomic, strong) NSMenu *statusMenu;
+@property (nonatomic, strong) NSMenuItem *mbInfoHost;
+@property (nonatomic, strong) NSMenuItem *mbInfoCpu;
+@property (nonatomic, strong) NSMenuItem *mbInfoGpu;
+@property (nonatomic, strong) NSMenuItem *mbInfoTemp;
+@property (nonatomic, strong) NSMenuItem *mbInfoPowerFan;
+@property (nonatomic, strong) NSMenuItem *mbInfoMemIo;
+@property (nonatomic, strong) NSMenuItem *mbToggleWindowItem;
+@property (nonatomic, strong) NSMenuItem *mbPauseItem;
+@property (nonatomic, strong) NSMenuItem *mbFanAutoItem;
+@property (nonatomic, strong) NSMenuItem *mbFanMinItem;
+@property (nonatomic, strong) NSMenuItem *mbFan25Item;
+@property (nonatomic, strong) NSMenuItem *mbFan50Item;
+@property (nonatomic, strong) NSMenuItem *mbFan75Item;
+@property (nonatomic, strong) NSMenuItem *mbFanMaxItem;
+@property (nonatomic, strong) NSMenuItem *mbFanRootHintItem;
+@property (nonatomic, strong) NSMenuItem *mbDispCpuItem;
+@property (nonatomic, strong) NSMenuItem *mbDispTempItem;
+@property (nonatomic, strong) NSMenuItem *mbDispPowerItem;
+@property (nonatomic, strong) NSMenuItem *mbDispFanItem;
+@property (nonatomic, strong) NSMenuItem *mbDispGpuItem;
+@property (nonatomic, strong) NSMenuItem *mbRate05Item;
+@property (nonatomic, strong) NSMenuItem *mbRate10Item;
+@property (nonatomic, strong) NSMenuItem *mbRate20Item;
+@property (nonatomic, strong) NSMenuItem *mbRate50Item;
 
 /* Header */
 @property (nonatomic, strong) NSTextField *hdrTitleLabel;
@@ -456,21 +492,267 @@ static bool gui_str_contains_ci(const char *hay, const char *needle) {
 @property (nonatomic, strong) NSScrollView *thermScroll;
 @property (nonatomic, strong) NSTableView *thermTable;
 
-- (instancetype)initWithSnapshot:(SystemSnapshot *)snap delay:(double)delay;
+- (instancetype)initWithSnapshot:(SystemSnapshot *)snap delay:(double)delay menubarMode:(BOOL)menubarMode;
 @end
 
 @implementation MtopAppDelegate
 
-- (instancetype)initWithSnapshot:(SystemSnapshot *)snap delay:(double)delay {
+- (instancetype)initWithSnapshot:(SystemSnapshot *)snap delay:(double)delay menubarMode:(BOOL)menubarMode {
     self = [super init];
     if (self) {
         _snap = snap;
         _delaySec = delay;
+        _menubarMode = menubarMode;
+        _windowBuilt = NO;
+        _mbShowCpu   = YES;
+        _mbShowTemp  = YES;
+        _mbShowPower = YES;
+        _mbShowFan   = NO;
+        _mbShowGpu   = NO;
         _clusterRows = [NSMutableArray array];
         _coreCells   = [NSMutableArray array];
         clock_gettime(CLOCK_MONOTONIC, &_lastSampleTs);
     }
     return self;
+}
+
+- (NSMenuItem *)makeInfoMenuItem {
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"..." action:nil keyEquivalent:@""];
+    item.enabled = NO;
+    return item;
+}
+
+- (void)setupMenuBarItem {
+    self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+    if (self.statusItem.button) {
+        self.statusItem.button.font = [NSFont monospacedDigitSystemFontOfSize:12.0 weight:NSFontWeightMedium];
+        self.statusItem.button.title = @"mtop";
+    }
+
+    self.statusMenu = [[NSMenu alloc] initWithTitle:@"mtop"];
+    self.statusMenu.autoenablesItems = NO;
+
+    self.mbInfoHost     = [self makeInfoMenuItem];
+    self.mbInfoCpu      = [self makeInfoMenuItem];
+    self.mbInfoGpu      = [self makeInfoMenuItem];
+    self.mbInfoTemp     = [self makeInfoMenuItem];
+    self.mbInfoPowerFan = [self makeInfoMenuItem];
+    self.mbInfoMemIo    = [self makeInfoMenuItem];
+
+    [self.statusMenu addItem:self.mbInfoHost];
+    [self.statusMenu addItem:self.mbInfoCpu];
+    [self.statusMenu addItem:self.mbInfoGpu];
+    [self.statusMenu addItem:self.mbInfoTemp];
+    [self.statusMenu addItem:self.mbInfoPowerFan];
+    [self.statusMenu addItem:self.mbInfoMemIo];
+    [self.statusMenu addItem:[NSMenuItem separatorItem]];
+
+    self.mbToggleWindowItem = [[NSMenuItem alloc] initWithTitle:@"Open Dashboard…"
+                                                          action:@selector(onToggleDashboardWindow:)
+                                                   keyEquivalent:@"d"];
+    self.mbToggleWindowItem.target = self;
+    [self.statusMenu addItem:self.mbToggleWindowItem];
+
+    /* Fan Control Submenu */
+    NSMenuItem *fanSubItem = [[NSMenuItem alloc] initWithTitle:@"Fan Control" action:nil keyEquivalent:@""];
+    NSMenu *fanMenu = [[NSMenu alloc] initWithTitle:@"Fan Control"];
+    fanMenu.autoenablesItems = NO;
+
+    self.mbFanAutoItem = [[NSMenuItem alloc] initWithTitle:@"Auto (macOS)" action:@selector(onFanAuto:) keyEquivalent:@""];
+    self.mbFanMinItem  = [[NSMenuItem alloc] initWithTitle:@"Min" action:@selector(onFanPresetMin:) keyEquivalent:@""];
+    self.mbFan25Item   = [[NSMenuItem alloc] initWithTitle:@"25%" action:@selector(onFanPreset25:) keyEquivalent:@""];
+    self.mbFan50Item   = [[NSMenuItem alloc] initWithTitle:@"50%" action:@selector(onFanPresetMid:) keyEquivalent:@""];
+    self.mbFan75Item   = [[NSMenuItem alloc] initWithTitle:@"75%" action:@selector(onFanPreset75:) keyEquivalent:@""];
+    self.mbFanMaxItem  = [[NSMenuItem alloc] initWithTitle:@"Max" action:@selector(onFanPresetMax:) keyEquivalent:@""];
+    for (NSMenuItem *mi in @[self.mbFanAutoItem, self.mbFanMinItem, self.mbFan25Item,
+                             self.mbFan50Item, self.mbFan75Item, self.mbFanMaxItem]) {
+        mi.target = self;
+    }
+    [fanMenu addItem:self.mbFanAutoItem];
+    [fanMenu addItem:[NSMenuItem separatorItem]];
+    [fanMenu addItem:self.mbFanMinItem];
+    [fanMenu addItem:self.mbFan25Item];
+    [fanMenu addItem:self.mbFan50Item];
+    [fanMenu addItem:self.mbFan75Item];
+    [fanMenu addItem:self.mbFanMaxItem];
+
+    self.mbFanRootHintItem = [[NSMenuItem alloc] initWithTitle:@"Requires root (sudo mtop --menubar)"
+                                                        action:nil
+                                                 keyEquivalent:@""];
+    self.mbFanRootHintItem.enabled = NO;
+    if (geteuid() != 0) {
+        [fanMenu addItem:[NSMenuItem separatorItem]];
+        [fanMenu addItem:self.mbFanRootHintItem];
+    }
+    [fanSubItem setSubmenu:fanMenu];
+    [self.statusMenu addItem:fanSubItem];
+
+    /* Display Toggles Submenu */
+    NSMenuItem *dispSubItem = [[NSMenuItem alloc] initWithTitle:@"Menu Bar Display" action:nil keyEquivalent:@""];
+    NSMenu *dispMenu = [[NSMenu alloc] initWithTitle:@"Menu Bar Display"];
+    self.mbDispCpuItem   = [[NSMenuItem alloc] initWithTitle:@"CPU %" action:@selector(onToggleMbDispCpu:) keyEquivalent:@""];
+    self.mbDispTempItem  = [[NSMenuItem alloc] initWithTitle:@"Temperature (°C)" action:@selector(onToggleMbDispTemp:) keyEquivalent:@""];
+    self.mbDispPowerItem = [[NSMenuItem alloc] initWithTitle:@"Power (W)" action:@selector(onToggleMbDispPower:) keyEquivalent:@""];
+    self.mbDispFanItem   = [[NSMenuItem alloc] initWithTitle:@"Fan (RPM)" action:@selector(onToggleMbDispFan:) keyEquivalent:@""];
+    self.mbDispGpuItem   = [[NSMenuItem alloc] initWithTitle:@"GPU %" action:@selector(onToggleMbDispGpu:) keyEquivalent:@""];
+    for (NSMenuItem *mi in @[self.mbDispCpuItem, self.mbDispTempItem, self.mbDispPowerItem,
+                             self.mbDispFanItem, self.mbDispGpuItem]) {
+        mi.target = self;
+        [dispMenu addItem:mi];
+    }
+    [dispSubItem setSubmenu:dispMenu];
+    [self.statusMenu addItem:dispSubItem];
+
+    /* Refresh Rate Submenu */
+    NSMenuItem *rateSubItem = [[NSMenuItem alloc] initWithTitle:@"Refresh Rate" action:nil keyEquivalent:@""];
+    NSMenu *rateMenu = [[NSMenu alloc] initWithTitle:@"Refresh Rate"];
+    self.mbRate05Item = [[NSMenuItem alloc] initWithTitle:@"0.5s" action:@selector(onSelectRateMenu:) keyEquivalent:@""];
+    self.mbRate10Item = [[NSMenuItem alloc] initWithTitle:@"1.0s" action:@selector(onSelectRateMenu:) keyEquivalent:@""];
+    self.mbRate20Item = [[NSMenuItem alloc] initWithTitle:@"2.0s" action:@selector(onSelectRateMenu:) keyEquivalent:@""];
+    self.mbRate50Item = [[NSMenuItem alloc] initWithTitle:@"5.0s" action:@selector(onSelectRateMenu:) keyEquivalent:@""];
+    self.mbRate05Item.tag = 5;
+    self.mbRate10Item.tag = 10;
+    self.mbRate20Item.tag = 20;
+    self.mbRate50Item.tag = 50;
+    for (NSMenuItem *mi in @[self.mbRate05Item, self.mbRate10Item, self.mbRate20Item, self.mbRate50Item]) {
+        mi.target = self;
+        [rateMenu addItem:mi];
+    }
+    [rateSubItem setSubmenu:rateMenu];
+    [self.statusMenu addItem:rateSubItem];
+
+    self.mbPauseItem = [[NSMenuItem alloc] initWithTitle:@"Pause" action:@selector(onTogglePause:) keyEquivalent:@"p"];
+    self.mbPauseItem.target = self;
+    [self.statusMenu addItem:self.mbPauseItem];
+
+    [self.statusMenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit mtop" action:@selector(terminate:) keyEquivalent:@"q"];
+    [self.statusMenu addItem:quitItem];
+
+    self.statusItem.menu = self.statusMenu;
+}
+
+- (void)refreshMenuBar {
+    if (!self.statusItem) return;
+
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    if (_mbShowCpu) {
+        [parts addObject:[NSString stringWithFormat:@"CPU %.0f%%", _snap->cpu.total_pct]];
+    }
+    if (_mbShowGpu && _snap->gpu.available) {
+        [parts addObject:[NSString stringWithFormat:@"GPU %.0f%%", _snap->gpu.active_pct]];
+    }
+    if (_mbShowTemp && _snap->thermal.available) {
+        [parts addObject:[NSString stringWithFormat:@"%.0f°C", _snap->thermal.soc_max_c]];
+    }
+    if (_mbShowPower && _snap->smc.has_power) {
+        [parts addObject:[NSString stringWithFormat:@"%.1fW", _snap->smc.sys_power_w]];
+    }
+    if (_mbShowFan && _snap->smc.has_fan) {
+        [parts addObject:[NSString stringWithFormat:@"%.0fRPM", _snap->smc.fan_rpm]];
+    }
+    if (_paused) {
+        [parts addObject:@"PAUSED"];
+    }
+    NSString *barTitle = (parts.count > 0) ? [parts componentsJoinedByString:@" • "] : @"mtop";
+    if (self.statusItem.button) {
+        self.statusItem.button.title = barTitle;
+    }
+
+    NSString *upStr = fmt_uptime_str(_snap->uptime_sec);
+    self.mbInfoHost.title = [NSString stringWithFormat:@"%s (%s) • Up %@ • Load %.2f",
+                             _snap->chip_name, _snap->hw_model, upStr, _snap->loadavg[0]];
+
+    NSMutableString *cpuStr = [NSMutableString stringWithFormat:@"CPU %.1f%% (u:%.1f s:%.1f)",
+                               _snap->cpu.total_pct, _snap->cpu.user_pct, _snap->cpu.sys_pct];
+    for (int i = 0; i < _snap->cluster_count; i++) {
+        const ClusterMetric *cl = &_snap->clusters[i];
+        char ch = cl->name[0] ? cl->name[0] : 'C';
+        if (cl->freq_mhz > 0.5) {
+            [cpuStr appendFormat:@"  %c:%.0fMHz", ch, cl->freq_mhz];
+        }
+    }
+    self.mbInfoCpu.title = cpuStr;
+
+    if (_snap->gpu.available) {
+        self.mbInfoGpu.title = [NSString stringWithFormat:@"GPU %.1f%% • %.0f MHz • %.2f W",
+                                _snap->gpu.active_pct, _snap->gpu.freq_mhz, _snap->gpu.power_w];
+    } else {
+        self.mbInfoGpu.title = @"GPU N/A";
+    }
+
+    if (_snap->thermal.available) {
+        self.mbInfoTemp.title = [NSString stringWithFormat:@"Temp SoC %.1f°C (avg %.1f°C) • SSD %.1f°C",
+                                 _snap->thermal.soc_max_c, _snap->thermal.soc_avg_c, _snap->thermal.nand_c];
+    } else {
+        self.mbInfoTemp.title = @"Temp N/A";
+    }
+
+    NSString *pwrPart = _snap->smc.has_power
+        ? [NSString stringWithFormat:@"Power %.2f W", _snap->smc.sys_power_w]
+        : @"Power N/A";
+    if (_snap->smc.has_fan && _snap->smc.fan_count > 0) {
+        const FanInfo *f0 = &_snap->smc.fans[0];
+        BOOL isMan = (f0->mode == 1) || _manualFan;
+        self.mbInfoPowerFan.title = [NSString stringWithFormat:@"%@ • Fan %.0f RPM (%@)",
+                                     pwrPart, f0->rpm, isMan ? @"MAN" : @"AUTO"];
+    } else {
+        self.mbInfoPowerFan.title = [NSString stringWithFormat:@"%@ • Fan passive", pwrPart];
+    }
+
+    self.mbInfoMemIo.title = [NSString stringWithFormat:@"Mem %@/%@ • Net ↓%@ ↑%@",
+                              fmt_bytes_str(_snap->mem.used_bytes),
+                              fmt_bytes_str(_snap->mem.total_bytes),
+                              fmt_rate_str(_snap->io.net_rx_bps),
+                              fmt_rate_str(_snap->io.net_tx_bps)];
+
+    self.mbToggleWindowItem.title = (_windowBuilt && self.window.isVisible) ? @"Hide Dashboard" : @"Open Dashboard…";
+    self.mbPauseItem.title        = _paused ? @"Resume" : @"Pause";
+
+    BOOL isRoot = (geteuid() == 0);
+    BOOL hasFan = (_snap->smc.has_fan && _snap->smc.fan_count > 0);
+    for (NSMenuItem *mi in @[self.mbFanAutoItem, self.mbFanMinItem, self.mbFan25Item,
+                             self.mbFan50Item, self.mbFan75Item, self.mbFanMaxItem]) {
+        mi.enabled = (isRoot && hasFan);
+        mi.state   = NSControlStateValueOff;
+    }
+
+    if (hasFan) {
+        const FanInfo *f0 = &_snap->smc.fans[0];
+        double minR = f0->safe_min_rpm;
+        double maxR = f0->max_rpm;
+        double r25  = (double)llround(minR + 0.25 * (maxR - minR));
+        double r50  = (double)llround(minR + 0.50 * (maxR - minR));
+        double r75  = (double)llround(minR + 0.75 * (maxR - minR));
+        self.mbFanMinItem.title = [NSString stringWithFormat:@"Min (%.0f RPM)", minR];
+        self.mbFan25Item.title  = [NSString stringWithFormat:@"25%% (%.0f RPM)", r25];
+        self.mbFan50Item.title  = [NSString stringWithFormat:@"50%% (%.0f RPM)", r50];
+        self.mbFan75Item.title  = [NSString stringWithFormat:@"75%% (%.0f RPM)", r75];
+        self.mbFanMaxItem.title = [NSString stringWithFormat:@"Max (%.0f RPM)", maxR];
+
+        BOOL isMan = (f0->mode == 1) || _manualFan;
+        if (!isMan) {
+            self.mbFanAutoItem.state = NSControlStateValueOn;
+        } else {
+            double cur = _manualFan ? _manualTargetRpm : f0->target_rpm;
+            if (fabs(cur - minR) < 60.0)      self.mbFanMinItem.state = NSControlStateValueOn;
+            else if (fabs(cur - r25) < 60.0)  self.mbFan25Item.state  = NSControlStateValueOn;
+            else if (fabs(cur - r50) < 60.0)  self.mbFan50Item.state  = NSControlStateValueOn;
+            else if (fabs(cur - r75) < 60.0)  self.mbFan75Item.state  = NSControlStateValueOn;
+            else if (fabs(cur - maxR) < 60.0) self.mbFanMaxItem.state = NSControlStateValueOn;
+        }
+    }
+
+    self.mbDispCpuItem.state   = _mbShowCpu   ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mbDispTempItem.state  = _mbShowTemp  ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mbDispPowerItem.state = _mbShowPower ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mbDispFanItem.state   = _mbShowFan   ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mbDispGpuItem.state   = _mbShowGpu   ? NSControlStateValueOn : NSControlStateValueOff;
+
+    self.mbRate05Item.state = (fabs(_delaySec - 0.5) < 0.15) ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mbRate10Item.state = (fabs(_delaySec - 1.0) < 0.25) ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mbRate20Item.state = (fabs(_delaySec - 2.0) < 0.35) ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mbRate50Item.state = (fabs(_delaySec - 5.0) < 0.50) ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 - (void)setupMenuBar {
@@ -963,6 +1245,13 @@ static bool gui_str_contains_ci(const char *hay, const char *needle) {
 }
 
 - (void)refreshViews {
+    if (_menubarMode) {
+        [self refreshMenuBar];
+        if (!_windowBuilt || !self.window.isVisible) {
+            return;
+        }
+    }
+
     [self ensureCpuRowsForSnapshot];
 
     /* Header */
@@ -1184,11 +1473,12 @@ static bool gui_str_contains_ci(const char *hay, const char *needle) {
 
 - (void)restartSampleTimer {
     [self.sampleTimer invalidate];
-    self.sampleTimer = [NSTimer scheduledTimerWithTimeInterval:_delaySec
-                                                        target:self
-                                                      selector:@selector(onSampleTimer:)
-                                                      userInfo:nil
-                                                       repeats:YES];
+    self.sampleTimer = [NSTimer timerWithTimeInterval:_delaySec
+                                              target:self
+                                            selector:@selector(onSampleTimer:)
+                                            userInfo:nil
+                                             repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.sampleTimer forMode:NSRunLoopCommonModes];
 }
 
 /* ---------------- Actions ---------------- */
@@ -1249,9 +1539,53 @@ static bool gui_str_contains_ci(const char *hay, const char *needle) {
     [self applyManualRpm:sender.doubleValue];
 }
 
+- (void)onToggleDashboardWindow:(id)sender {
+    (void)sender;
+    if (!_windowBuilt) {
+        [self buildUI];
+        _windowBuilt = YES;
+    }
+    if (self.window.isVisible) {
+        [self.window orderOut:nil];
+        if (_menubarMode) [self refreshMenuBar];
+    } else {
+        [self refreshViews];
+        [self.window makeKeyAndOrderFront:nil];
+        if ([NSApp respondsToSelector:@selector(activate)]) {
+            [NSApp activate];
+        }
+        if (_menubarMode) [self refreshMenuBar];
+    }
+}
+
+- (void)onSelectRateMenu:(NSMenuItem *)sender {
+    _delaySec = (double)sender.tag / 10.0;
+    if (_windowBuilt && self.rateSegment) {
+        if (fabs(_delaySec - 0.5) < 0.15) self.rateSegment.selectedSegment = 0;
+        else if (fabs(_delaySec - 2.0) < 0.35) self.rateSegment.selectedSegment = 2;
+        else self.rateSegment.selectedSegment = 1;
+    }
+    [self restartSampleTimer];
+    if (_menubarMode) [self refreshMenuBar];
+}
+
+- (void)onToggleMbDispCpu:(id)sender   { (void)sender; _mbShowCpu   = !_mbShowCpu;   [self refreshMenuBar]; }
+- (void)onToggleMbDispTemp:(id)sender  { (void)sender; _mbShowTemp  = !_mbShowTemp;  [self refreshMenuBar]; }
+- (void)onToggleMbDispPower:(id)sender { (void)sender; _mbShowPower = !_mbShowPower; [self refreshMenuBar]; }
+- (void)onToggleMbDispFan:(id)sender   { (void)sender; _mbShowFan   = !_mbShowFan;   [self refreshMenuBar]; }
+- (void)onToggleMbDispGpu:(id)sender   { (void)sender; _mbShowGpu   = !_mbShowGpu;   [self refreshMenuBar]; }
+
 - (void)onFanPresetMin:(id)sender {
     (void)sender;
     if (_snap->smc.fan_count > 0) [self applyManualRpm:_snap->smc.fans[0].safe_min_rpm];
+}
+
+- (void)onFanPreset25:(id)sender {
+    (void)sender;
+    if (_snap->smc.fan_count > 0) {
+        const FanInfo *f0 = &_snap->smc.fans[0];
+        [self applyManualRpm:f0->safe_min_rpm + 0.25 * (f0->max_rpm - f0->safe_min_rpm)];
+    }
 }
 
 - (void)onFanPresetMid:(id)sender {
@@ -1259,6 +1593,14 @@ static bool gui_str_contains_ci(const char *hay, const char *needle) {
     if (_snap->smc.fan_count > 0) {
         const FanInfo *f0 = &_snap->smc.fans[0];
         [self applyManualRpm:f0->safe_min_rpm + 0.5 * (f0->max_rpm - f0->safe_min_rpm)];
+    }
+}
+
+- (void)onFanPreset75:(id)sender {
+    (void)sender;
+    if (_snap->smc.fan_count > 0) {
+        const FanInfo *f0 = &_snap->smc.fans[0];
+        [self applyManualRpm:f0->safe_min_rpm + 0.75 * (f0->max_rpm - f0->safe_min_rpm)];
     }
 }
 
@@ -1445,34 +1787,55 @@ static bool gui_str_contains_ci(const char *hay, const char *needle) {
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
     [self setupMenuBar];
-    [self buildUI];
+    if (_menubarMode) {
+        [self setupMenuBarItem];
+    } else {
+        [self buildUI];
+        _windowBuilt = YES;
+    }
 
     sensors_sample(_snap, 0.25);
     sysinfo_sample(_snap, 0.25);
     [self refreshViews];
 
     [self restartSampleTimer];
-    self.signalTimer = [NSTimer scheduledTimerWithTimeInterval:0.15
-                                                        target:self
-                                                      selector:@selector(onSignalTimer:)
-                                                      userInfo:nil
-                                                       repeats:YES];
+    self.signalTimer = [NSTimer timerWithTimeInterval:0.15
+                                              target:self
+                                            selector:@selector(onSignalTimer:)
+                                            userInfo:nil
+                                             repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.signalTimer forMode:NSRunLoopCommonModes];
 
-    [self.window makeKeyAndOrderFront:nil];
-    if ([NSApp respondsToSelector:@selector(activate)]) {
-        [NSApp activate];
+    if (!_menubarMode) {
+        [self.window makeKeyAndOrderFront:nil];
+        if ([NSApp respondsToSelector:@selector(activate)]) {
+            [NSApp activate];
+        }
     }
+}
+
+- (BOOL)windowShouldClose:(NSWindow *)sender {
+    if (_menubarMode) {
+        [sender orderOut:nil];
+        [self refreshMenuBar];
+        return NO;
+    }
+    return YES;
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
     (void)sender;
-    return YES;
+    return !_menubarMode;
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
     (void)notification;
     [self.sampleTimer invalidate];
     [self.signalTimer invalidate];
+    if (self.statusItem) {
+        [[NSStatusBar systemStatusBar] removeStatusItem:self.statusItem];
+        self.statusItem = nil;
+    }
     if (_manualFan) {
         sensors_fan_set_auto(-1);
         _manualFan = NO;
@@ -1486,7 +1849,19 @@ int gui_run(SystemSnapshot *snap, double delay_sec) {
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-        MtopAppDelegate *delegate = [[MtopAppDelegate alloc] initWithSnapshot:snap delay:delay_sec];
+        MtopAppDelegate *delegate = [[MtopAppDelegate alloc] initWithSnapshot:snap delay:delay_sec menubarMode:NO];
+        [app setDelegate:delegate];
+        [app run];
+    }
+    return 0;
+}
+
+int menubar_run(SystemSnapshot *snap, double delay_sec) {
+    if (!snap) return -1;
+    @autoreleasepool {
+        NSApplication *app = [NSApplication sharedApplication];
+        [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        MtopAppDelegate *delegate = [[MtopAppDelegate alloc] initWithSnapshot:snap delay:delay_sec menubarMode:YES];
         [app setDelegate:delegate];
         [app run];
     }

@@ -29,6 +29,7 @@ static void print_usage(const char *prog) {
            "Real-time Apple Silicon / macOS CLI monitor (CPU, frequencies, temperatures, GPU, power, processes).\n\n"
            "Options:\n"
            "  -g, --gui            Launch native macOS GUI window\n"
+           "  -m, --menubar        Launch native macOS Menu Bar monitor (with dashboard toggle)\n"
            "  -d, --delay SEC      Refresh interval in seconds (default: 1.0, min: 0.1)\n"
            "      --once           Take a single snapshot (~350ms delta) and print to stdout\n"
            "      --fan-rpm RPM    Set all fans to manual RPM (clamped/validated >= safe min; requires sudo)\n"
@@ -102,6 +103,7 @@ int main(int argc, char **argv) {
     double delay_sec = 1.0;
     bool once = false;
     bool use_gui = false;
+    bool use_menubar = false;
     FanCliCmd fan_cmd = FAN_CMD_NONE;
     double fan_val = 0.0;
 
@@ -116,6 +118,8 @@ int main(int argc, char **argv) {
             once = true;
         } else if (strcmp(argv[i], "-g") == 0 || strcmp(argv[i], "--gui") == 0) {
             use_gui = true;
+        } else if (strcmp(argv[i], "-m") == 0 || strcmp(argv[i], "--menubar") == 0) {
+            use_menubar = true;
         } else if (strcmp(argv[i], "--fan-auto") == 0) {
             if (fan_cmd != FAN_CMD_NONE) {
                 fprintf(stderr, "mtop: specify only one of --fan-rpm, --fan-pct, or --fan-auto\n");
@@ -190,6 +194,9 @@ int main(int argc, char **argv) {
         sensors_sample(snap, dt);
         sysinfo_sample(snap, dt);
         ui_print_once(snap);
+    } else if (use_menubar) {
+        sleep_seconds(0.25);
+        rc = menubar_run(snap, delay_sec);
     } else if (use_gui) {
         sleep_seconds(0.25);
         rc = gui_run(snap, delay_sec);

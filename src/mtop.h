@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <signal.h>
 
-#define MTOP_VERSION "1.1.0"
+#define MTOP_VERSION "1.2.0"
 
 #define MAX_CORES    128
 #define MAX_CLUSTERS 8
@@ -199,5 +199,6 @@ void ui_print_once(const SystemSnapshot *snap);
 
 /* gui.m */
 int  gui_run(SystemSnapshot *snap, double delay_sec);
+int  menubar_run(SystemSnapshot *snap, double delay_sec);
 
 #endif /* MTOP_H */
