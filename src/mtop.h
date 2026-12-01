@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <signal.h>
 
-#define MTOP_VERSION "1.2.0"
+#define MTOP_VERSION "1.3.0"
 
 #define MAX_CORES    128
 #define MAX_CLUSTERS 8
@@ -79,6 +79,7 @@ typedef struct {
     double safe_min_rpm;
     double target_rpm;
     int    mode; /* 0 = Auto, 1 = Manual, 3 = System */
+    bool   is_percent;
 } FanInfo;
 
 typedef struct {

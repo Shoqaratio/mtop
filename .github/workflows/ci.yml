@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS binary
+        run: make
+      - name: Smoke test macOS CLI
+        run: |
+          ./mtop --version
+          ./mtop --help
+          ./mtop --once
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            make
+      - name: Build Windows binary
+        run: make windows
+      - name: Smoke test Windows CLI
+        run: |
+          ./mtop.exe --version
+          ./mtop.exe --help
+          ./mtop.exe --once

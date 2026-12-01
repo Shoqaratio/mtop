@@ -1,4 +1,7 @@
 mtop
+mtop.exe
 src/*.o
+src/*.win.o
 *.o
+*.exe
 .DS_Store
